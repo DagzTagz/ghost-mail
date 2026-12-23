@@ -1,0 +1,15 @@
+name: no-payments
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check vendored library is the pinned file
+        run: python3 scripts/check_vendor_hash.py
+      - name: Scan the repo for banned payment terms
+        run: python3 scripts/check_no_payments.py .
+      - name: Syntax-check JavaScript
+        run: for f in js/*.js tests/*.mjs; do node --check "$f"; done

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en" class="gm-cloaked">
+<head>
+  <meta charset="UTF-8">
+  <!-- Clickjacking protection: runs first. The page stays hidden until this script confirms it is not framed. -->
+  <script src="js/framebust.js" integrity="sha384-644qwY5JamV5e/lKN8XVvcr2HuGDNHZV2y2mYrQGycumyh39DcYj96m9T5yKpIjI"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src wss://relay.damus.io wss://nos.lol; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <title>Ghost Mail // Sanctuary Channel - DagzTagz Uni</title>
+  <link rel="stylesheet" href="css/mailer.css">
+</head>
+<body>
+  <noscript>
+    <p class="gm-notice">Ghost Mail needs JavaScript to work. Please turn on JavaScript in your browser, then reload this page.</p>
+  </noscript>
+  <p class="gm-notice gm-loading-notice">Ghost Mail is hidden until its safety check finishes. If this message stays, reload the page, make sure JavaScript is on, and open Ghost Mail directly rather than inside another site.</p>
+  <p class="gm-notice gm-framed-notice">Ghost Mail cannot be shown inside another site's page. Open it directly in your browser.</p>
+  <div class="background" aria-hidden="true"></div>
+
+  <header>
+    <h1 class="title">Ghost Mail <span class="sep">//</span> Sanctuary Channel</h1>
+    <p class="tagline">Encrypted transmissions over Nostr. Join freely, Protect silently, Leave quietly.</p>
+    <p id="active-identity" class="active-identity" hidden>Active identity: <span id="active-identity-label"></span></p>
+  </header>
+
+  <main>
+    <!-- LOCK SCREEN -->
+    <section id="lock-screen" class="panel" hidden>
+      <h2 class="neon-pink">[ LOCKED ] Ghost Protocol clearance required</h2>
+      <p>This channel opens only for those who broke the Ghost Protocol.
+         Enter the passphrase that decrypted the Ghost Protocol file.</p>
+      <form id="unlock-form" autocomplete="off">
+        <label for="passphrase">Passphrase</label>
+        <input id="passphrase" name="passphrase" type="password" autocomplete="off" spellcheck="false" required>
+        <button class="neon-button" type="submit">Decrypt Channel</button>
+      </form>
+      <p id="unlock-status" class="status" role="status" aria-live="polite"></p>
+      <p class="small">Game lock only: it keeps the story fun, it is not real security.</p>
+    </section>
+
+    <!-- MAIL SCREEN -->
+    <section id="mail-screen" hidden>
+      <section class="panel lore">
+        <p class="manifesto">"Join freely, Protect silently, Leave quietly."</p>
+        <details>
+          <summary>What the relays can still see</summary>
+          <p>Your messages are encrypted, and the sender is hidden by gift wrapping (NIP-17).
+             But each relay still sees the <b>recipient's public key</b> on every message,
+             the <b>IP address</b> of whoever connects, the <b>real time</b> a message arrives,
+             and roughly <b>how long</b> it is. Treat metadata as visible.</p>
+        </details>
+      </section>
+
+      <section class="panel">
+        <h2 class="neon-pink">1. Identity</h2>
+        <p id="signer-status" class="status" role="status" aria-live="polite">Checking for a Nostr signer extension...</p>
+        <p>You: <code id="my-npub">not connected</code></p>
+        <p id="identity-switch-note" class="status warn-note" role="status" aria-live="polite" hidden></p>
+        <button id="connect-btn" class="neon-button" type="button">Connect Nostr Extension</button>
+        <button id="check-identity-btn" class="neon-button" type="button" hidden>Check Active Identity</button>
+        <p class="small">If you switch accounts in your extension, come back to this tab or click Check Active Identity. Ghost Mail then shows the new identity and clears the previous identity's messages from this tab.</p>
+
+        <div id="nickname-row" class="setting-row" hidden>
+          <label for="nickname-input">Local nickname for this identity (optional, for example "Main" or "Privacy Alt")</label>
+          <input id="nickname-input" type="text" maxlength="24" spellcheck="false" autocomplete="off">
+          <button id="nickname-save-btn" class="mini-button" type="button">Save Nickname</button>
+          <button id="nickname-clear-btn" class="mini-button" type="button">Remove Nickname</button>
+          <p id="nickname-status" class="status" role="status" aria-live="polite"></p>
+          <p class="small">Nicknames are saved only in this browser (localStorage), one per identity. They are never sent to relays or included in messages. Clear All Data removes them.</p>
+        </div>
+
+        <details id="privacy-alt-guide" class="subpanel">
+          <summary>Privacy Alt guide</summary>
+          <p>A Privacy Alt is a second, separate Nostr identity that you use when you want to write without using your main identity. The recommended signer is nos2x. With nos2x, a Privacy Alt is a second browser profile named "Privacy Alt", with its own copy of nos2x and its own new key. Ghost Mail never creates, holds, or stores a private key. The alt key is created and kept by nos2x.</p>
+          <ol class="guide-steps">
+            <li>Back up your main key first, and keep the backup somewhere private.</li>
+            <li>Make a new browser profile named "Privacy Alt". In Chrome, Brave or Edge, click your profile picture at the top right, then click Add. In Firefox, open about:profiles and click Create a New Profile.</li>
+            <li>In that profile, install nos2x (on Firefox, nos2x-fox), open its options, generate a new key, save it, and back it up somewhere private. Do not import your main key.</li>
+            <li>Open Ghost Mail in the "Privacy Alt" profile and connect. The header shows which identity is active.</li>
+            <li>Optionally, give the active identity the local nickname "Privacy Alt" in the box above.</li>
+            <li>To use your main identity, open Ghost Mail in your main browser profile.</li>
+          </ol>
+          <p><b>Why a separate profile:</b> nos2x holds one key per browser profile. Replacing the key in one nos2x would erase the old key from it. Separate profiles also keep each identity's local Ghost Mail data apart.</p>
+          <p><b>What it protects:</b> people who see your messages on Nostr see the alt's public key, not your main public key, so the alt is not tied to your main identity by its key.</p>
+          <p><b>What it does not protect:</b> relays still see IP addresses and timing. If you use your main identity and your alt from the same network, relays may be able to link the two through IP address and timing, even in separate browser profiles.</p>
+          <p><b>Back up both keys. No recovery:</b> if an alt key is lost and you have no backup, nobody can recover it, and messages sent to that alt can no longer be read.</p>
+          <p class="small">Full beginner steps, including how to set up a test identity first, are in GET-STARTED.md. Other NIP-07 signers that support NIP-44 may also work, but this guide covers nos2x.</p>
+        </details>
+        <p class="small">Signing happens inside your NIP-07 extension (nos2x is recommended). This page never sees or stores your private key.</p>
+      </section>
+
+      <section class="panel">
+        <h2 class="neon-pink">2. Send</h2>
+        <form id="send-form" autocomplete="off">
+          <label for="recipient">Recipient (npub or hex)</label>
+          <input id="recipient" type="text" spellcheck="false" autocomplete="off" required>
+          <label for="message">Message</label>
+          <textarea id="message" rows="4" maxlength="4000" required></textarea>
+          <button class="neon-button" type="submit">Send Encrypted</button>
+        </form>
+        <p id="send-status" class="status" role="status" aria-live="polite"></p>
+        <p class="small">Ghost Mail adds 12-bit NIP-13 proof of work to the outer wrap when sending.</p>
+      </section>
+
+      <section class="panel">
+        <h2 class="neon-pink">3. Inbox</h2>
+        <button id="refresh-btn" class="neon-button" type="button">Check for Messages</button>
+        <button id="burn-btn" class="neon-button danger" type="button">Burn This Session</button>
+        <p id="inbox-status" class="status" role="status" aria-live="polite"></p>
+        <p id="capped-status" class="status" role="status" aria-live="polite" hidden></p>
+        <ul id="inbox" class="inbox"></ul>
+
+        <details id="requests-panel" class="subpanel">
+          <summary id="requests-summary">Requests (0)</summary>
+          <p class="small">Messages from senders you have not messaged or accepted yet. Collapsed by default. Do not reply to or click links from unknown senders.</p>
+          <ul id="requests-list" class="inbox"></ul>
+        </details>
+      </section>
+
+      <section class="panel">
+        <h2 class="neon-pink">4. Spam controls and local data</h2>
+        <div class="setting-row">
+          <label class="checkbox-label" for="trust-follows">
+            <input id="trust-follows" type="checkbox">
+            Also trust people I follow
+          </label>
+          <p class="small">Off by default. Turning this on reads your public follow list (kind 3) from the two fixed relays when checking messages, which links your IP address to that query.</p>
+        </div>
+
+        <div class="setting-row">
+          <label for="min-pow">Minimum proof of work before decrypting (NIP-13)</label>
+          <select id="min-pow">
+            <option value="0">Off (0 bits, default)</option>
+            <option value="8">8 bits</option>
+            <option value="12">12 bits (Ghost Mail send default)</option>
+            <option value="16">16 bits</option>
+          </select>
+          <p class="small">Off by default. Because NIP-17 hides the sender inside the encryption, this check runs before decrypting and applies to all incoming items. Other Nostr apps may not add proof of work, so their messages will be skipped if this is on.</p>
+        </div>
+
+        <details id="blocked-panel" class="subpanel">
+          <summary id="blocked-summary">Manage blocked (0)</summary>
+          <p class="small">Stored only in this browser (localStorage), never published to relays.</p>
+          <ul id="blocked-list" class="blocked-list"></ul>
+        </details>
+
+        <div class="setting-row">
+          <button id="wipe-btn" class="neon-button danger" type="button">Clear All Ghost Mail Data on This Device</button>
+          <span id="wipe-confirm-wrap" hidden>
+            <button id="wipe-confirm-btn" class="neon-button danger" type="button">Confirm Wipe</button>
+            <button id="wipe-cancel-btn" class="neon-button" type="button">Cancel</button>
+          </span>
+          <p class="small">Burn This Session clears only this tab's messages and lock. Clear All Data also deletes your saved known senders, block list, spam settings, and identity nicknames from this browser.</p>
+        </div>
+      </section>
+
+      <section class="panel small">
+        <p>Relays (fixed): <code>wss://relay.damus.io</code>, <code>wss://nos.lol</code></p>
+        <p>No payments, zaps, or wallets, by design.</p>
+      </section>
+    </section>
+  </main>
+
+  <footer>
+    <p><a href="MeetDagz.html">Back to Meet Dagz</a></p>
+    <p>!!Disclaimer!! The DagzTagz Universe is a purely fictional alternate reality, for training and entertainment purposes.</p>
+  </footer>
+
+  <script src="vendor/nostr-tools-2.26.1.bundle.js" integrity="sha384-5WvjVbWkg/4FMGmGuHjY5YomWozjJ8EUk4U6N7GDdFFMiOul92Y1uCCUVIu034K8"></script>
+  <script type="module" src="js/ui.js"></script>
+</body>
+</html>

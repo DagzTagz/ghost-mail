@@ -1,0 +1,18 @@
+{
+  "name": "dagztagz-ghost-mail",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Ghost Mail: browser-only encrypted Nostr mailer for the DagzTagz game. No payments, zaps, or wallets, by design.",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node tests/giftwrap.test.mjs",
+    "guard": "python3 scripts/check_vendor_hash.py && python3 scripts/check_no_payments.py .",
+    "build-vendor": "node scripts/build-vendor/build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "nostr-tools": "2.26.1",
+    "ws": "^8.18.0"
+  }
+}

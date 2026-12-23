@@ -1,0 +1,26 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - name: Install test dependencies
+        run: npm ci
+      - name: Syntax-check JavaScript
+        run: for f in js/*.js tests/*.mjs; do node --check "$f"; done
+      - name: Run gift wrap tests
+        run: npm test
+      - name: Check vendored library is the pinned file
+        run: python3 scripts/check_vendor_hash.py
+      - name: Scan the repo for banned payment terms
+        run: python3 scripts/check_no_payments.py .

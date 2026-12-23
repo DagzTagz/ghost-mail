@@ -1,0 +1,8 @@
+Ghost Mail
+Copyright 2026 DagzTagz
+
+This product includes software developed by DagzTagz.
+
+Vendored: nostr-tools 2.26.1 (https://github.com/nbd-wtf/nostr-tools), released into the public domain.
+The vendored bundle is a minimal build and also includes @noble/ciphers, @noble/curves,
+@noble/hashes and @scure/base, which are MIT licensed. See vendor/THIRD-PARTY-NOTICES.md.
