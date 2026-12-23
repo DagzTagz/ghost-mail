@@ -502,6 +502,163 @@ await test('clickjacking protection: page starts hidden, framebust.js loads firs
   assert.match(html, /gm-framed-notice/);
 });
 
+
+// ---- inbox relays (NIP-17 kind 10050) and relay swap ----
+const inbox = await import(pathToFileURL(path.join(root, 'js/inbox-relays.js')));
+const NOW = () => Math.round(Date.now() / 1000);
+function publishRaw(sk, { kind = 10050, tags = [], content = '', created_at = NOW() } = {}) {
+  const ev = NT.finalizeEvent({ kind, created_at, tags, content }, sk);
+  stored.push(ev);
+  return ev;
+}
+const relayTags = (...urls) => urls.map(u => ['relay', u]);
+const OURS = ['wss://nos.lol', 'wss://relay.primal.net'];
+
+await test('relay swap: fixed relays and CSP connect-src are nos.lol and relay.primal.net, no damus anywhere', async () => {
+  const src = fs.readFileSync(path.join(root, 'js/relays.js'), 'utf8');
+  assert.match(src, /export const RELAYS = \['wss:\/\/nos\.lol', 'wss:\/\/relay\.primal\.net'\];/);
+  assert.deepEqual(inbox.ghostMailInboxRelays(), OURS);
+  const files = [];
+  const walk = (d) => { for (const f of fs.readdirSync(d)) { if (f === 'node_modules' || f === '.git') continue; const p = path.join(d, f); fs.statSync(p).isDirectory() ? walk(p) : files.push(p); } };
+  walk(root);
+  // The 0.1.0 changelog entry records the original relays as history, so it is left as it was.
+  // Only CHANGELOG.md may still name it: the 0.1.0 history entry and the Unreleased note about the swap.
+  const hits = files.filter(f => !f.startsWith(path.join(root, 'tests')) && /damus/i.test(fs.readFileSync(f, 'utf8'))).map(f => path.relative(root, f));
+  assert.deepEqual(hits, ['CHANGELOG.md']);
+  const changelog = fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8');
+  const unreleasedDamus = changelog.split('## [0.1.0]')[0].split('\n').filter(l => /damus/i.test(l));
+  assert.equal(unreleasedDamus.length, 1);
+  assert.match(unreleasedDamus[0], /^- Replaced `wss:\/\/relay\.damus\.io` with `wss:\/\/relay\.primal\.net`/);
+  const html = fs.readFileSync(path.join(root, 'mailer.html'), 'utf8');
+  const csp = html.match(/Content-Security-Policy" content="([^"]+)"/)[1];
+  assert.match(csp, /connect-src wss:\/\/nos\.lol wss:\/\/relay\.primal\.net;/);
+});
+
+await test('inbox relays page: controls exist in Identity panel, no inline script or style, relay URLs shown via textContent', async () => {
+  const html = fs.readFileSync(path.join(root, 'mailer.html'), 'utf8');
+  for (const id of ['inbox-relays-row', 'inbox-relays-status', 'inbox-relays-list', 'publish-inbox-relays-btn', 'inbox-relays-confirm-wrap', 'inbox-relays-merge-btn', 'inbox-relays-replace-btn', 'inbox-relays-cancel-btn']) {
+    assert.match(html, new RegExp('id="' + id + '"'), id);
+  }
+  assert.match(html, /Publish my inbox relays/);
+  assert.equal(/<script(?![^>]*\bsrc=)/i.test(html), false);
+  assert.equal(/\sstyle=|<style/i.test(html), false);
+  const ui = fs.readFileSync(path.join(root, 'js/ui.js'), 'utf8');
+  assert.equal(/\.innerHTML\s*=|insertAdjacentHTML\s*\(/.test(ui), false);
+  assert.match(ui, /sessionToken/);
+});
+
+await test('relay URL validation: only plain wss:// URLs are accepted from lists', async () => {
+  for (const ok of ['wss://nos.lol', 'wss://relay.primal.net/', 'WSS://Relay.Example.com/path']) assert.equal(inbox.isValidRelayUrl(ok), true, ok);
+  for (const bad of ['ws://nos.lol', 'https://nos.lol', 'wss://', 'wss://user:pw@nos.lol', 'wss://nos.lol/a b', 'javascript:alert(1)', 'wss://nos.lol/<img>', 'wss://nos.lol/\u202E', 'wss://' + 'a'.repeat(250) + '.com', '', null, 42]) {
+    assert.equal(inbox.isValidRelayUrl(bad), false, String(bad));
+  }
+  assert.equal(inbox.normalizeRelayUrl('WSS://Nos.LOL/'), 'wss://nos.lol');
+  const ev = { tags: [['relay', 'wss://a.example'], ['relay', 'ws://b.example'], ['relay', 'wss://a.example/'], ['p', 'x'], ['relay', 'wss://c.example']] };
+  assert.deepEqual(inbox.relayUrlsFromEvent(ev), ['wss://a.example', 'wss://c.example']);
+});
+
+await test('inbox relay status: none published', async () => {
+  as('D');
+  const st = await inbox.getInboxRelayStatus(pub.D);
+  assert.equal(st.state, 'none');
+  assert.equal(inbox.needsReplaceConfirm(st), false);
+});
+
+let published10050;
+await test('inbox relays publish: correct kind 10050 event, signed by the identity, stored on the relay', async () => {
+  as('D');
+  const before = stored.length;
+  const r = await inbox.publishInboxRelays(inbox.planInboxRelays(null, 'replace'));
+  assert.equal(stored.length, before + 1);
+  published10050 = stored[stored.length - 1];
+  assert.equal(published10050.kind, 10050);
+  assert.equal(published10050.pubkey, pub.D);
+  assert.equal(published10050.content, '');
+  assert.deepEqual(published10050.tags, [['relay', 'wss://nos.lol'], ['relay', 'wss://relay.primal.net']]);
+  assert.equal(NT.verifyEvent(published10050), true);
+  assert.equal(r.accepted, 1);
+  assert.equal(r.attempted, 1);
+  const st = await inbox.getInboxRelayStatus(pub.D);
+  assert.equal(st.state, 'match');
+});
+
+await test('inbox relays publish: tampered or wrong signed events from the extension are rejected and not published', async () => {
+  const good = mockExtension(keys.C);
+  const cases = [
+    async (tpl) => good.signEvent({ ...tpl, kind: 10002 }),
+    async (tpl) => NT.finalizeEvent({ ...tpl }, keys.B),                       // signed by another identity
+    async (tpl) => good.signEvent({ ...tpl, tags: [...tpl.tags, ['relay', 'wss://evil.example']] }),
+    async (tpl) => good.signEvent({ ...tpl, content: 'changed' }),
+    async (tpl) => { const e = await good.signEvent(tpl); return { ...e, sig: '00'.repeat(64) }; },
+    async () => null,
+  ];
+  for (const signEvent of cases) {
+    globalThis.window = { nostr: { ...good, signEvent } };
+    const before = stored.length;
+    await assert.rejects(() => inbox.publishInboxRelays(OURS));
+    assert.equal(stored.length, before);
+  }
+  as('C');
+});
+
+await test('inbox relay status: published but lists other relays, confirm required, merge keeps them', async () => {
+  as('A');
+  publishRaw(keys.A, { tags: [...relayTags('wss://relay.0xchat.com', 'wss://auth.nostr1.com', 'ws://insecure.example'), ['client', 'x']], created_at: NOW() + 5 });
+  const st = await inbox.getInboxRelayStatus(pub.A);
+  assert.equal(st.state, 'other');
+  assert.deepEqual(st.relays, ['wss://relay.0xchat.com', 'wss://auth.nostr1.com']);
+  assert.deepEqual(st.extra, ['wss://relay.0xchat.com', 'wss://auth.nostr1.com']);
+  assert.deepEqual(st.missing, OURS);
+  assert.equal(inbox.needsReplaceConfirm(st), true);
+  assert.deepEqual(inbox.planInboxRelays(st, 'replace'), OURS);
+  assert.deepEqual(inbox.planInboxRelays(st, 'merge'), [...OURS, 'wss://relay.0xchat.com', 'wss://auth.nostr1.com']);
+  await inbox.publishInboxRelays(inbox.planInboxRelays(st, 'merge'));
+  const after = await inbox.getInboxRelayStatus(pub.A);
+  // merged event has the newest created_at only if clocks differ; force ordering by checking the stored event
+  const merged = stored.filter(e => e.kind === 10050 && e.pubkey === pub.A).pop();
+  assert.deepEqual(merged.tags, relayTags(...OURS, 'wss://relay.0xchat.com', 'wss://auth.nostr1.com'));
+  void after;
+});
+
+await test('inbox relay status: newest list wins; list missing one Ghost Mail relay is "other" without confirm', async () => {
+  as('B');
+  publishRaw(keys.B, { tags: relayTags('wss://old.example'), created_at: NOW() - 100 });
+  publishRaw(keys.B, { tags: relayTags('wss://nos.lol/'), created_at: NOW() + 10 });
+  // an event signed by someone else but claiming B as author is ignored
+  const forged = { ...NT.finalizeEvent({ kind: 10050, created_at: NOW() + 50, tags: relayTags('wss://evil.example'), content: '' }, keys.C), pubkey: pub.B };
+  stored.push(forged);
+  const st = await inbox.getInboxRelayStatus(pub.B);
+  assert.equal(st.state, 'other');
+  assert.deepEqual(st.relays, ['wss://nos.lol/']);
+  assert.deepEqual(st.missing, ['wss://relay.primal.net']);
+  assert.deepEqual(st.extra, []);
+  assert.equal(inbox.needsReplaceConfirm(st), false);
+});
+
+await test('recipient check: note only when the recipient publishes a list without any Ghost Mail relay', async () => {
+  // C has no list
+  let rc = await inbox.checkRecipientInboxRelays(pub.C);
+  assert.deepEqual([rc.published, rc.note], [false, false]);
+  // D published the Ghost Mail relays
+  rc = await inbox.checkRecipientInboxRelays(pub.D);
+  assert.deepEqual([rc.published, rc.note], [true, false]);
+  // B lists nos.lol (a Ghost Mail relay)
+  rc = await inbox.checkRecipientInboxRelays(pub.B);
+  assert.equal(rc.note, false);
+  // a recipient whose newest list names only other relays
+  const E = NT.generateSecretKey();
+  const pubE = NT.getPublicKey(E);
+  publishRaw(E, { tags: relayTags('wss://relay.0xchat.com', 'wss://auth.nostr1.com') });
+  rc = await inbox.checkRecipientInboxRelays(pubE);
+  assert.deepEqual([rc.published, rc.note], [true, true]);
+  // a recipient whose list has no valid wss relays counts as not including ours
+  const F = NT.generateSecretKey();
+  publishRaw(F, { tags: relayTags('ws://only-insecure.example') });
+  rc = await inbox.checkRecipientInboxRelays(NT.getPublicKey(F));
+  assert.equal(rc.note, true);
+  assert.match(inbox.RECIPIENT_NOTE, /may not see this message/);
+});
+
 wss.close();
 console.log(`${passed}/${total} tests passed`);
 setTimeout(() => process.exit(process.exitCode || 0), 200);

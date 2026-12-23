@@ -112,6 +112,10 @@ Ghost Mail always uses its own two fixed relays, so you do not need to set relay
    - If you click **reject**, Ghost Mail cannot connect.
    - nos2x-fox shows similar choices, such as **Authorize just this** and **Reject**.
 5. Next to **You:** you now see the test identity's public key, starting with `npub1`.
+6. Under **Inbox relays for replies from other apps** in the **1. Identity** panel, click
+   **Publish my inbox relays** and approve the signing prompt in your extension. You only need to
+   do this once per identity. It tells other Nostr apps, such as Amethyst, to deliver replies to
+   the two relays Ghost Mail reads.
 
 ### Part G: Check the identity and name it "Test"
 
@@ -202,7 +206,7 @@ browser add-on, and the page never sees your private key.
 
 The unlock flag is remembered only for this browser tab until you close the tab or click **Burn This Session**.
 
-## Step 3: Connect your signer and find your npub
+## Step 3: Connect your signer, publish your inbox relays, and find your npub
 
 1. On the mail screen, look at the panel **1. Identity**.
 2. Read the status line under the heading:
@@ -213,6 +217,31 @@ The unlock flag is remembered only for this browser tab until you close the tab 
 4. Next to **You:** you should now see your public key, starting with `npub1`.
 5. Select that text, copy it, and send it to the person you want to exchange messages with.
    They need your npub to write to you, and you need theirs to write to them.
+
+### Publish your inbox relays (do this once per identity)
+
+Other Nostr apps, such as Amethyst, look up a public "DM inbox relays" list (NIP-17, kind 10050)
+to decide which relays to send private messages to. If your identity has never published one, replies
+from those apps may go to relays Ghost Mail does not read, and you will not see them here.
+
+1. Stay in the **1. Identity** panel, right below the **Privacy Alt guide** section.
+2. Look at the status line under **Inbox relays for replies from other apps**:
+   - If it says no inbox relay list is published, click **Publish my inbox relays** and approve the
+     signing prompt in your extension.
+   - If it says your list already matches `wss://nos.lol` and `wss://relay.primal.net`, you are all
+     set.
+   - If your identity already lists other relays (for example, relays set up by Amethyst), Ghost Mail
+     shows those relays and asks you to confirm before changing anything:
+     - Click **Keep my other relays too** to add the Ghost Mail relays while keeping your other
+       apps' relays.
+     - Click **Replace with Ghost Mail relays only** only if you want Ghost Mail's two relays to be
+       your only DM inbox relays.
+     - Click **Cancel** to leave your list unchanged.
+3. Wait for the status line to say `Published your inbox relay list to ...`. You only need to do
+   this once for each identity you use in Ghost Mail.
+
+Note: your kind 10050 list is public on the relays, so anyone can see which relays you read private
+messages from.
 
 ## Step 4: Send a message
 
@@ -298,7 +327,8 @@ Ghost Mail uses no cookies and no IndexedDB.
 | Identity | `Connected through your Nostr extension.` | Your public key was read from the add-on. |
 | Identity | `Could not connect: ...` | The add-on did not return your public key, for example because you rejected the request. |
 | Send | `Encrypting, mining proof of work, and sending (approve the prompts in your extension)...` | Waiting for you to approve in the add-on and mining the outer wrap PoW. |
-| Send | `Sent. The recipient's copy reached X of 2 relays. Your own copy reached Y of 2 relays.` | At least one relay accepted the recipient's copy. "2 of 2" is best. If the recipient's copy reached only 1 relay, it was still sent, but with less backup. |
+| Identity | `Published your inbox relay list to X of 2 Ghost Mail relays.` | Your kind 10050 DM inbox relay list was signed and accepted, so other NIP-17 apps know to deliver replies to the Ghost Mail relays. |
+| Send | `Sent. The recipient's copy reached X of 2 relays. Your own copy reached Y of 2 relays.` | At least one relay accepted the recipient's copy. "2 of 2" is best. If the recipient's copy reached only 1 relay, it was still sent, but with less backup. If a note is added saying the recipient's kind 10050 list does not include the Ghost Mail relays, their other app may not read from Ghost Mail's relays. |
 | Send | `Not sent: no relay accepted the message for the recipient` | Neither relay accepted the recipient's copy. Try again later. |
 | Send | `Not sent: recipient must be an npub1... or 64-character hex public key` | The recipient box is empty or not a valid public key. |
 | Send | `Not sent: recipient contains non-ASCII or look-alike characters...` | The recipient text contained hidden or look-alike non-ASCII characters. |
@@ -407,10 +437,12 @@ Please read these before you rely on Ghost Mail.
 - **Not fully tested yet.** It has been tested with a simulated signer, a local relay, and a local
   headless browser. It has not yet been tested with a real signer add-on such as nos2x, on the
   live game site, or with other NIP-17 apps.
-- **Only two fixed relays.** Ghost Mail only sends to and reads from `wss://relay.damus.io` and
-  `wss://nos.lol`. NIP-17 asks apps to use the inbox relays that each user lists in a kind 10050
-  event. Ghost Mail does not read or publish these lists. Messages between Ghost Mail and other
-  Nostr apps may therefore never arrive. It works best when both people use Ghost Mail.
+- **Only two fixed relays.** Ghost Mail only sends to and reads from `wss://nos.lol` and
+  `wss://relay.primal.net`. It never connects to other relays. You can publish your own kind 10050
+  inbox relay list from the **1. Identity** panel so other NIP-17 apps deliver replies to those two
+  relays, and Ghost Mail notes on send if a recipient's list on those relays does not include
+  either Ghost Mail relay. If the other person's app only checks relays outside those two, messages
+  you send from Ghost Mail may still not reach them.
 - **What relays can see.** Relays cannot read your message text, and the sender is hidden by gift
   wrapping. But each relay can see that a wrapped item was addressed to your public key, roughly how
   large it is, the IP address of whoever connects, and roughly when it arrived. If you turn on "Also

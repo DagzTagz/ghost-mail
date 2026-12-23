@@ -5,7 +5,7 @@
   <!-- Clickjacking protection: runs first. The page stays hidden until this script confirms it is not framed. -->
   <script src="js/framebust.js" integrity="sha384-644qwY5JamV5e/lKN8XVvcr2HuGDNHZV2y2mYrQGycumyh39DcYj96m9T5yKpIjI"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src wss://relay.damus.io wss://nos.lol; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src wss://nos.lol wss://relay.primal.net; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <link rel="icon" href="data:,">
   <title>Ghost Mail // Sanctuary Channel - DagzTagz Uni</title>
@@ -49,7 +49,7 @@
           <p>Your messages are encrypted, and the sender is hidden by gift wrapping (NIP-17).
              But each relay still sees the <b>recipient's public key</b> on every message,
              the <b>IP address</b> of whoever connects, the <b>real time</b> a message arrives,
-             and roughly <b>how long</b> it is. Treat metadata as visible.</p>
+             and roughly <b>how long</b> it is. Treat metadata as visible. This is for fun and Live Action Role Play ONLY!</p>
         </details>
       </section>
 
@@ -88,6 +88,20 @@
           <p><b>Back up both keys. No recovery:</b> if an alt key is lost and you have no backup, nobody can recover it, and messages sent to that alt can no longer be read.</p>
           <p class="small">Full beginner steps, including how to set up a test identity first, are in GET-STARTED.md. Other NIP-07 signers that support NIP-44 may also work, but this guide covers nos2x.</p>
         </details>
+        <div id="inbox-relays-row" class="setting-row" hidden>
+          <h3 class="neon-pink">Inbox relays for replies from other apps</h3>
+          <p id="inbox-relays-status" class="status" role="status" aria-live="polite"></p>
+          <ul id="inbox-relays-list" class="blocked-list"></ul>
+          <button id="inbox-relays-check-btn" class="mini-button" type="button">Check my inbox relays</button>
+          <button id="publish-inbox-relays-btn" class="neon-button" type="button">Publish my inbox relays</button>
+          <div id="inbox-relays-confirm-wrap" hidden>
+            <p id="inbox-relays-warning" class="warn-note"></p>
+            <button id="inbox-relays-merge-btn" class="neon-button" type="button">Keep my other relays too</button>
+            <button id="inbox-relays-replace-btn" class="neon-button danger" type="button">Replace with Ghost Mail relays only</button>
+            <button id="inbox-relays-cancel-btn" class="neon-button" type="button">Cancel</button>
+          </div>
+          <p class="small">Other Nostr apps, such as Amethyst, send private messages to the relays named in your public inbox relay list (NIP-17, kind 10050). Click "Publish my inbox relays" once for each identity you use in Ghost Mail, so replies from those apps are delivered to the relays Ghost Mail reads. The list is public: anyone can see which relays you read messages from. Your signer asks you to approve before it is published.</p>
+        </div>
         <p class="small">Signing happens inside your NIP-07 extension (nos2x is recommended). This page never sees or stores your private key.</p>
       </section>
 
@@ -157,11 +171,24 @@
       </section>
 
       <section class="panel small">
-        <p>Relays (fixed): <code>wss://relay.damus.io</code>, <code>wss://nos.lol</code></p>
+        <p>Relays (fixed): <code>wss://nos.lol</code>, <code>wss://relay.primal.net</code></p>
         <p>No payments, zaps, or wallets, by design.</p>
       </section>
     </section>
   </main>
+
+  <section class="panel small" id="disclosures">
+    <details>
+      <summary>Disclosures and terms of use</summary>
+      <p>Ghost Mail is a puzzle-game mailer for fun and entertainment. It is provided "as is", without warranty of any kind, under the Apache-2.0 license. The passphrase lock is a game lock, not real security.</p>
+      <p>Ghost Mail has no server of its own and collects no analytics. The page connects only to the site that hosts it and to two public relays, <code>wss://nos.lol</code> and <code>wss://relay.primal.net</code>. Those relays are run by other people and can see metadata, such as when a message was sent and which key it was sent to. Messages stored on public relays cannot be deleted or recalled by Ghost Mail.</p>
+      <p>Do not use Ghost Mail for emergencies, or for health, clinical, financial, legal, or other regulated or sensitive information.</p>
+      <p>You are responsible for what you send and for following the laws that apply to you. Do not use Ghost Mail to harass others, to send spam, or to send unlawful content.</p>
+      <p>Ghost Mail is not intended for children under 13.</p>
+      <p>Ghost Mail is not affiliated with or endorsed by the Nostr protocol, any relay operator, nos2x, or W3Schools.</p>
+      <p>Source code, license, and security policy: <a href="https://github.com/DagzTagz/ghost-mail" target="_blank" rel="noopener noreferrer">github.com/DagzTagz/ghost-mail</a></p>
+    </details>
+  </section>
 
   <footer>
     <p><a href="MeetDagz.html">Back to Meet Dagz</a></p>

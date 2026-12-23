@@ -53,8 +53,9 @@ never creates, holds, or stores a private key. It only guides the user and shows
 
 ## Planned, not built
 
-- **Kind 10050 inbox relay awareness.** Warn when a recipient's kind 10050 DM relay list does not
-  include the configured relays, without opening the CSP to arbitrary unknown relays.
+- **Kind 10050 inbox relay awareness.** Built: Ghost Mail can check and publish your own kind 10050
+  DM inbox relay list and note when a recipient's list on the Ghost Mail relays does not include
+  them, without opening the CSP to arbitrary unknown relays.
 - **NIP-42 relay authentication.** Support relays that require NIP-42 AUTH before serving kind 1059
   gift wraps.
 - **Encrypted backup of local lists.** Optional encrypted export/import of your private block list

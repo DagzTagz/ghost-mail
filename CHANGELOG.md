@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Changed
+- Replaced `wss://relay.damus.io` with `wss://relay.primal.net` as the second fixed relay (final set: `wss://nos.lol` and `wss://relay.primal.net`), because `relay.damus.io` accepted kind 1059 gift wraps without serving them back on read.
 - Sending now counts delivery for the recipient's copy and your own copy separately. The page only says "Sent" if the recipient's copy reached at least one relay.
 - Inbox checks open each wrapped item only once per session, skip items that already failed, and open at most 200 new items per check. The status line says how many were not checked yet.
 - Stricter checks on received messages: the inner message must be unsigned, have a valid time and well-formed tags, and be written by you or addressed to you.
@@ -15,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The vendored nostr-tools 2.26.1 bundle is now a minimal build that contains only what Ghost Mail and its tests use. It no longer contains the nostr-tools modules for payments. See `scripts/build-vendor/README.md` and `vendor/THIRD-PARTY-NOTICES.md`.
 
 ### Added
+- Added the "Disclosures and terms of use" panel to `mailer.html`, between the main content and the footer, and the line "This is for fun and Live Action Role Play ONLY!" to the "What the relays can still see" note, matching the live game page.
+- "Publish my inbox relays" control in the Identity panel (NIP-17 kind 10050): reads the active identity's list from the Ghost Mail relays, publishes `wss://nos.lol` and `wss://relay.primal.net` through the signer, asks for confirmation with a "Keep my other relays too" option before replacing a list that names other relays, and shows a non-blocking note on send if the recipient's published list does not include the Ghost Mail relays (`js/inbox-relays.js`).
 - `GET-STARTED.md`, a beginner guide with step-by-step instructions and limitations.
 - `ROADMAP.md`, with v0.2 spam controls marked built and future items listed as planned.
 - v0.2 spam controls: collapsed Requests section with Accept/Block, private localStorage block list and Manage blocked view, optional off-by-default kind-3 follow list trust, per-sender session cap (20 messages), 12-bit NIP-13 proof of work on send, and optional off-by-default pre-decrypt NIP-13 PoW filter on receive.

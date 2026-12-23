@@ -1,5 +1,5 @@
 // Fixed public relays. We run no relay of our own.
-export const RELAYS = ['wss://relay.damus.io', 'wss://nos.lol'];
+export const RELAYS = ['wss://nos.lol', 'wss://relay.primal.net'];
 
 let pool = null;
 export function getPool() {

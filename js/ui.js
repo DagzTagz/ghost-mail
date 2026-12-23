@@ -7,6 +7,10 @@ import {
 } from './giftwrap.js';
 import { closePool } from './relays.js';
 import {
+  getInboxRelayStatus, needsReplaceConfirm, planInboxRelays, publishInboxRelays,
+  checkRecipientInboxRelays, ghostMailInboxRelays, RECIPIENT_NOTE,
+} from './inbox-relays.js';
+import {
   loadAccountData, addKnown, addBlocked, removeBlocked, updateSettings, clearAllDeviceData, setNickname,
 } from './store.js';
 import { shortNpub, cleanNickname, compareIdentity, identityLabel } from './identity.js';
@@ -22,6 +26,8 @@ let cappedSenders = [];
 let account = { known: new Set(), blocked: new Set(), settings: { trustFollows: false, minPow: 0 }, nickname: '' };
 let identityCheckRunning = false;
 let connectRunning = false; // one identity check at a time
+let inboxRelayStatus = null; // last kind 10050 status read for the active identity, in memory only
+let inboxRelayBusy = false;  // one inbox relay check or publish at a time
 
 function setStatus(id, text, kind = '') {
   const el = $(id);
@@ -45,6 +51,7 @@ function refreshSignerStatus() {
   setStatus('signer-status', s.message, s.ok ? 'ok' : 'error');
   $('connect-btn').disabled = !s.ok;
   for (const sel of ['#send-form button', '#refresh-btn']) document.querySelector(sel).disabled = !s.ok;
+  for (const id of ['publish-inbox-relays-btn', 'inbox-relays-check-btn']) $(id).disabled = !s.ok || inboxRelayBusy;
 }
 
 function syncSettingsUI() {
@@ -62,6 +69,7 @@ function renderIdentity() {
   $('active-identity-label').textContent = label;
   $('nickname-row').hidden = !connected;
   $('check-identity-btn').hidden = !connected;
+  $('inbox-relays-row').hidden = !connected;
   // Keep what the user is typing, unless the identity changed underneath them.
   const typing = document.activeElement === $('nickname-input');
   if (connected && (!typing || $('nickname-input').dataset.pub !== myPub)) $('nickname-input').value = account.nickname || '';
@@ -97,6 +105,7 @@ async function connect() {
       $('recipient').value = '';
       $('message').value = '';
       setStatus('nickname-status', '');
+      resetInboxRelaysUI();
     }
     myPub = pub;
     account = loadAccountData(myPub);
@@ -110,6 +119,7 @@ async function connect() {
     }
     setStatus('signer-status', 'Connected through your Nostr extension.', 'ok');
     renderAll();
+    if (state === 'initial' || state === 'changed') refreshInboxRelayStatus();
     return true;
   } catch (e) {
     setStatus('signer-status', 'Could not connect: ' + e.message, 'error');
@@ -296,6 +306,7 @@ function burnSession(statusMessage) {
   $('message').value = '';
   setStatus('send-status', '');
   setStatus('inbox-status', '');
+  resetInboxRelaysUI();
   showLock();
   setStatus('unlock-status', statusMessage, 'ok');
 }
@@ -314,6 +325,137 @@ $('unlock-form').addEventListener('submit', async (ev) => {
 
 $('connect-btn').addEventListener('click', connect);
 $('check-identity-btn').addEventListener('click', connect);
+
+// ---- Inbox relays (NIP-17 kind 10050) ----
+function resetInboxRelaysUI() {
+  inboxRelayStatus = null;
+  $('inbox-relays-confirm-wrap').hidden = true;
+  $('inbox-relays-warning').textContent = '';
+  $('inbox-relays-list').replaceChildren();
+  setStatus('inbox-relays-status', '');
+}
+
+function showRelayList(urls) {
+  const list = $('inbox-relays-list');
+  list.replaceChildren();
+  for (const url of urls) {
+    const li = document.createElement('li');
+    const code = document.createElement('code');
+    code.textContent = url; // relay URLs from lists are untrusted text, never parsed as HTML
+    li.append(code);
+    list.append(li);
+  }
+}
+
+function describeInboxRelayStatus(st) {
+  const ours = ghostMailInboxRelays().join(' and ');
+  if (st.state === 'none') {
+    showRelayList([]);
+    setStatus('inbox-relays-status', 'No inbox relay list is published for this identity on the Ghost Mail relays. Click "Publish my inbox relays" so replies from other apps, such as Amethyst, can reach you here.');
+  } else if (st.state === 'match') {
+    showRelayList([]);
+    setStatus('inbox-relays-status', 'Published, and it lists the Ghost Mail relays (' + ours + '). Nothing to do.', 'ok');
+  } else {
+    showRelayList(st.relays);
+    const listed = st.relays.length ? 'It lists the relays below.' : 'It lists no valid wss:// relays.';
+    setStatus('inbox-relays-status', 'Published, but it does not match the Ghost Mail relays (' + ours + '). ' + listed, 'warn-note');
+  }
+}
+
+async function refreshInboxRelayStatus() {
+  if (!myPub || inboxRelayBusy) return;
+  const token = sessionToken;
+  const pub = myPub;
+  inboxRelayBusy = true;
+  refreshSignerStatus();
+  setStatus('inbox-relays-status', 'Checking your inbox relay list...');
+  try {
+    const st = await getInboxRelayStatus(pub);
+    if (token !== sessionToken || pub !== myPub) return;
+    inboxRelayStatus = st;
+    describeInboxRelayStatus(st);
+  } catch (e) {
+    if (token === sessionToken) setStatus('inbox-relays-status', 'Could not check your inbox relay list: ' + e.message, 'error');
+  } finally {
+    inboxRelayBusy = false;
+    refreshSignerStatus();
+  }
+}
+
+async function doPublishInboxRelays(mode) {
+  if (!myPub || inboxRelayBusy) return;
+  const token = sessionToken;
+  const pub = myPub;
+  const relays = planInboxRelays(inboxRelayStatus, mode);
+  inboxRelayBusy = true;
+  refreshSignerStatus();
+  $('inbox-relays-confirm-wrap').hidden = true;
+  $('inbox-relays-warning').textContent = '';
+  setStatus('inbox-relays-status', 'Publishing your inbox relay list (approve the prompt in your extension)...');
+  try {
+    // The active account in the extension may have changed since the status was read.
+    const now = await getValidatedPublicKey();
+    if (token !== sessionToken) return;
+    if (now !== pub) {
+      setStatus('inbox-relays-status', 'Your active identity changed. Check your inbox relays again before publishing.', 'error');
+      inboxRelayStatus = null;
+      return;
+    }
+    const r = await publishInboxRelays(relays);
+    if (token !== sessionToken || pub !== myPub) return;
+    if (r.accepted === 0) {
+      setStatus('inbox-relays-status', 'Not published: no Ghost Mail relay accepted the list. Try again later.', 'error');
+      return;
+    }
+    inboxRelayStatus = await getInboxRelayStatus(pub).catch(() => null);
+    if (token !== sessionToken || pub !== myPub) return;
+    showRelayList(r.relays);
+    setStatus('inbox-relays-status', 'Published your inbox relay list to ' + r.accepted + ' of ' + r.attempted + ' Ghost Mail relays. Listed relays:', 'ok');
+  } catch (e) {
+    if (token === sessionToken) setStatus('inbox-relays-status', 'Not published: ' + e.message, 'error');
+  } finally {
+    inboxRelayBusy = false;
+    refreshSignerStatus();
+  }
+}
+
+$('inbox-relays-check-btn').addEventListener('click', async () => {
+  if (!myPub && !(await connect())) return;
+  $('inbox-relays-confirm-wrap').hidden = true;
+  await refreshInboxRelayStatus();
+});
+
+$('publish-inbox-relays-btn').addEventListener('click', async () => {
+  if (inboxRelayBusy) return;
+  const token = sessionToken;
+  if (!(await connect()) || token !== sessionToken || !myPub) return;
+  // Always re-read the current list first, so a list changed in another app is not overwritten blindly.
+  // Connecting can start a status check of its own; wait for it before reading again.
+  while (inboxRelayBusy) await new Promise(r => setTimeout(r, 50));
+  if (token !== sessionToken) return;
+  await refreshInboxRelayStatus();
+  if (token !== sessionToken || !inboxRelayStatus) return;
+  if (needsReplaceConfirm(inboxRelayStatus)) {
+    $('inbox-relays-warning').textContent =
+      'Your current inbox relay list names other relays (shown above). Other apps, such as Amethyst, use that list to deliver your private messages. ' +
+      'Replacing it with only the Ghost Mail relays means those apps may stop delivering to the other relays. ' +
+      '"Keep my other relays too" publishes the Ghost Mail relays plus your current relays. Choose Cancel to leave your list unchanged.';
+    $('inbox-relays-confirm-wrap').hidden = false;
+    $('inbox-relays-cancel-btn').focus(); // Cancel is the default choice
+    return;
+  }
+  await doPublishInboxRelays('replace');
+});
+
+$('inbox-relays-merge-btn').addEventListener('click', () => doPublishInboxRelays('merge'));
+$('inbox-relays-replace-btn').addEventListener('click', () => doPublishInboxRelays('replace'));
+$('inbox-relays-cancel-btn').addEventListener('click', () => {
+  $('inbox-relays-confirm-wrap').hidden = true;
+  $('inbox-relays-warning').textContent = '';
+  if (inboxRelayStatus) describeInboxRelayStatus(inboxRelayStatus);
+  setStatus('inbox-relays-status', 'Cancelled. Your inbox relay list was not changed.', 'ok');
+  $('publish-inbox-relays-btn').focus();
+});
 
 // When the user comes back to this tab (for example after switching accounts in the extension),
 // re-check which identity the signer reports. Only runs if this tab is already connected, and
@@ -362,7 +504,17 @@ $('send-form').addEventListener('submit', async (ev) => {
     if (to !== myPub) account = addKnown(myPub, to);
     $('message').value = '';
     const selfNote = r.selfRelays === null ? '' : ' Your own copy reached ' + r.selfRelays + ' of ' + r.relayCount + ' relays.';
-    setStatus('send-status', 'Sent. The recipient\'s copy reached ' + r.recipientRelays + ' of ' + r.relayCount + ' relays.' + selfNote, 'ok');
+    const sentText = 'Sent. The recipient\'s copy reached ' + r.recipientRelays + ' of ' + r.relayCount + ' relays.' + selfNote;
+    // Non-blocking check of the recipient's kind 10050 on the Ghost Mail relays only.
+    let recipientNote = '';
+    if (to !== myPub) {
+      try {
+        const rc = await checkRecipientInboxRelays(to);
+        if (rc.note) recipientNote = RECIPIENT_NOTE;
+      } catch { /* the lookup is optional; never turn a sent message into an error */ }
+    }
+    if (token !== sessionToken) return;
+    setStatus('send-status', sentText + recipientNote, 'ok');
     busy = false;
     await refreshInbox();
   } catch (e) {

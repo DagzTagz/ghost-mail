@@ -21,12 +21,15 @@ no accounts, and no server of ours.
   plus a copy wrapped to yourself so sent messages show up in your inbox.
 - **Inbox.** Fetches kind 1059 events addressed to you, unwraps and verifies them (signatures,
   sender match, rumor id), and shows them as plain text.
-- **Relays.** Two fixed public relays: `wss://relay.damus.io` and `wss://nos.lol`.
-- **Inbox relays and other apps.** NIP-17 asks clients to send to the relays listed in the
-  recipient's kind 10050 DM relay list. Ghost Mail v0.1 does not read or publish kind 10050 lists.
-  It only uses the two fixed relays, so messages from apps that follow kind 10050 strictly may not
-  arrive here, and messages sent from here may not reach users whose inbox relays are different.
-  Ghost Mail works best between two people who both use Ghost Mail.
+- **Relays.** Two fixed public relays: `wss://nos.lol` and `wss://relay.primal.net`.
+- **Inbox relays and other apps (NIP-17 kind 10050).** Other Nostr apps, such as Amethyst, check a
+  recipient's kind 10050 "DM inbox relays" list to know where to deliver private messages. In the
+  **1. Identity** panel, click **Publish my inbox relays** once per identity so those apps deliver
+  replies to `wss://nos.lol` and `wss://relay.primal.net`. If your identity already lists other
+  relays, Ghost Mail warns you first and lets you keep those relays too or cancel. On send, Ghost
+  Mail also checks the recipient's kind 10050 on the two fixed relays and shows a non-blocking note
+  if their list does not include either Ghost Mail relay. Ghost Mail still connects only to its two
+  fixed relays.
 - **Spam controls.** Unknown senders go to a collapsed Requests section (with Accept and Block). A private block list, known senders, and spam settings are stored only in `localStorage` (`ghostMailData`), never published. Each sender is capped at 20 opened messages per session. Sends add 12-bit NIP-13 proof of work on the outer wrap, with an optional off-by-default pre-decrypt PoW minimum on receive.
 - **Burn and Wipe.** "Burn This Session" clears this tab's messages and lock while keeping your local block list and settings; "Clear All Ghost Mail Data on This Device" wipes everything in browser storage.
 
@@ -83,6 +86,7 @@ js/unlock.js           Ghost Protocol lock (sessionStorage flag only)
 js/signer.js           NIP-07 detection and NIP-44 capability check
 js/giftwrap.js         NIP-17 send / receive
 js/relays.js           fixed relay list
+js/inbox-relays.js     NIP-17 kind 10050 inbox relay status, publish, and recipient check
 js/pow.js              NIP-13 proof of work mining and verification
 js/store.js            local-only known senders, block list, spam settings, and identity nicknames
 js/identity.js         active identity label, short npub, and nickname cleaning (Privacy Alt)
