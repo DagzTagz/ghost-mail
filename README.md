@@ -65,6 +65,7 @@ python3 -m http.server 8000
 ```
 Then open http://localhost:8000/mailer.html in a browser with a NIP-07 extension installed.
 Serve it over http; ES modules do not load reliably from `file://`.
+Want to run it fully on your own machine, or with your own relay? See [LOCAL.md](LOCAL.md).
 
 ## Development & tests
 ```
