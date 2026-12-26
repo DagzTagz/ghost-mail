@@ -15,6 +15,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - GitHub Actions are pinned to full commit SHAs.
 - The vendored nostr-tools 2.26.1 bundle is now a minimal build that contains only what Ghost Mail and its tests use. It no longer contains the nostr-tools modules for payments. See `scripts/build-vendor/README.md` and `vendor/THIRD-PARTY-NOTICES.md`.
 
+### Fixed
+- "Publish my inbox relays" no longer treats a failed read of your current inbox relay list (kind 10050) as "no list published". If the relays answer CLOSED, cannot be reached, or do not finish answering in time, Ghost Mail now says "Could not check your current inbox relay list, so nothing was published. Try again in a moment." and publishes nothing, so relays you set up in other apps are not replaced without asking.
+- "Keep my other relays too" no longer drops relays silently when your list plus the Ghost Mail relays would be more than 10 relays. It now shows exactly which relays would not fit and asks you to confirm before publishing. Inbox relay lists longer than 10 relays are read in full.
+- "Check for Messages" now says "Could not load messages. Try again in a moment." instead of "No messages yet." when no relay finishes answering the inbox request.
+
 ### Added
 - Added the "Disclosures and terms of use" panel to `mailer.html`, between the main content and the footer, and the line "This is for fun and Live Action Role Play ONLY!" to the "What the relays can still see" note, matching the live game page.
 - "Publish my inbox relays" control in the Identity panel (NIP-17 kind 10050): reads the active identity's list from the Ghost Mail relays, publishes `wss://nos.lol` and `wss://relay.primal.net` through the signer, asks for confirmation with a "Keep my other relays too" option before replacing a list that names other relays, and shows a non-blocking note on send if the recipient's published list does not include the Ghost Mail relays (`js/inbox-relays.js`).

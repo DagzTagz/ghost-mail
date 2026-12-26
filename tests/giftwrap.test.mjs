@@ -17,6 +17,8 @@ const NT = globalThis.NostrTools;
 // ---- local relay (127.0.0.1 only) ----
 const PORT = 7791;
 const stored = [];
+// 'normal', 'closed' (answer every REQ with CLOSED), or 'silent' (never answer a REQ).
+let readMode = 'normal';
 const wss = new WebSocketServer({ port: PORT, host: '127.0.0.1' });
 wss.on('connection', (sock) => {
   sock.on('message', (d) => {
@@ -24,6 +26,8 @@ wss.on('connection', (sock) => {
     if (m[0] === 'EVENT') { stored.push(m[1]); sock.send(JSON.stringify(['OK', m[1].id, true, ''])); }
     if (m[0] === 'REQ') {
       const [, sub, f] = m;
+      if (readMode === 'closed') { sock.send(JSON.stringify(['CLOSED', sub, 'auth-required: login required'])); return; }
+      if (readMode === 'silent') return;
       let sent = 0;
       for (const e of stored) {
         if (f.kinds && !f.kinds.includes(e.kind)) continue;
@@ -657,6 +661,122 @@ await test('recipient check: note only when the recipient publishes a list witho
   rc = await inbox.checkRecipientInboxRelays(NT.getPublicKey(F));
   assert.equal(rc.note, true);
   assert.match(inbox.RECIPIENT_NOTE, /may not see this message/);
+});
+
+// ---- failed relay reads and merge cap ----
+const relaysModule = relays;
+
+await test('inbox relay read: relay answering CLOSED gives status error, not none, and nothing is published', async () => {
+  as('A');
+  const before = stored.filter(e => e.kind === 10050).length;
+  readMode = 'closed';
+  try {
+    const st = await inbox.getInboxRelayStatus(pub.A);
+    assert.equal(st.state, 'error');
+    assert.equal(inbox.needsReplaceConfirm(st), false);
+    await assert.rejects(() => inbox.fetchInboxRelayList(pub.A), /did not finish answering/);
+    // The page publishes only after a successful read, so an error status means no publish.
+    if (st.state !== 'error' && st.state !== undefined) await inbox.publishInboxRelays(inbox.planInboxRelays(st, 'replace'));
+  } finally {
+    readMode = 'normal';
+  }
+  assert.equal(stored.filter(e => e.kind === 10050).length, before);
+  // After the relay answers normally again, the existing list is seen and confirmation is required.
+  const st = await inbox.getInboxRelayStatus(pub.A);
+  assert.equal(st.state, 'other');
+  assert.equal(inbox.needsReplaceConfirm(st), true);
+});
+
+await test('inbox relay read: unreachable relay gives status error', async () => {
+  const saved = [...relaysModule.RELAYS];
+  relaysModule.RELAYS.splice(0, relaysModule.RELAYS.length, 'ws://127.0.0.1:7799');
+  try {
+    const st = await inbox.getInboxRelayStatus(pub.A);
+    assert.equal(st.state, 'error');
+  } finally {
+    relaysModule.RELAYS.splice(0, relaysModule.RELAYS.length, ...saved);
+  }
+});
+
+await test('inbox relay read: relay that never sends EOSE times out with status error', async () => {
+  readMode = 'silent';
+  try {
+    const read = await relaysModule.queryRelays({ kinds: [10050], authors: [pub.A] }, { timeoutMs: 700 });
+    assert.equal(read.ok, false);
+  } finally {
+    readMode = 'normal';
+  }
+  const read = await relaysModule.queryRelays({ kinds: [10050], authors: [pub.A] });
+  assert.equal(read.ok, true);
+});
+
+await test('inbox fetch: relay answering CLOSED reports failure instead of an empty inbox', async () => {
+  as('B');
+  gm.clearDMCache();
+  readMode = 'closed';
+  try {
+    await assert.rejects(() => gm.fetchDMs({}), (e) => e.message === gm.INBOX_READ_FAILED_MSG);
+  } finally {
+    readMode = 'normal';
+  }
+  assert.equal(gm.INBOX_READ_FAILED_MSG, 'Could not load messages. Try again in a moment.');
+  const found = await gm.fetchDMs({});
+  assert.ok(Array.isArray(found));
+});
+
+await test('inbox fetch: unreachable relay reports failure', async () => {
+  as('B');
+  const saved = [...relaysModule.RELAYS];
+  relaysModule.RELAYS.splice(0, relaysModule.RELAYS.length, 'ws://127.0.0.1:7799');
+  try {
+    await assert.rejects(() => gm.fetchDMs({}), (e) => e.message === gm.INBOX_READ_FAILED_MSG);
+  } finally {
+    relaysModule.RELAYS.splice(0, relaysModule.RELAYS.length, ...saved);
+  }
+});
+
+await test('merge over cap: relays that would not fit are reported, and lists longer than 10 are read in full', async () => {
+  const nine = Array.from({ length: 9 }, (_, i) => 'wss://other' + i + '.example');
+  let plan = inbox.planInboxRelayMerge({ state: 'other', relays: nine });
+  assert.equal(plan.relays.length, 10);
+  assert.deepEqual(plan.dropped, ['wss://other8.example']);
+  const ten = [...nine, 'wss://other9.example'];
+  plan = inbox.planInboxRelayMerge({ state: 'other', relays: ten });
+  assert.deepEqual(plan.dropped, ['wss://other8.example', 'wss://other9.example']);
+  plan = inbox.planInboxRelayMerge({ state: 'other', relays: nine.slice(0, 8) });
+  assert.deepEqual(plan.dropped, []);
+
+  // A stored list with 14 relays is read in full, so the ones past 10 are not lost.
+  const G = NT.generateSecretKey();
+  const pubG = NT.getPublicKey(G);
+  const many = Array.from({ length: 12 }, (_, i) => 'wss://long' + i + '.example');
+  publishRaw(G, { tags: relayTags(...OURS, ...many) });
+  const st = await inbox.getInboxRelayStatus(pubG);
+  assert.equal(st.state, 'other');
+  assert.equal(st.relays.length, 14);
+  assert.equal(st.extra.length, 12);
+  plan = inbox.planInboxRelayMerge(st);
+  assert.deepEqual(plan.relays, [...OURS, ...many.slice(0, 8)]);
+  assert.deepEqual(plan.dropped, many.slice(8));
+
+  // Publishing refuses to cut a list of more than 10 relays by itself.
+  as('A');
+  const before = stored.length;
+  await assert.rejects(() => inbox.publishInboxRelays([...OURS, ...ten]), /more than 10 relays/);
+  assert.equal(stored.length, before);
+});
+
+await test('failed read handling: page clears stale status, stops publish, and shows the failure messages', async () => {
+  const ui = fs.readFileSync(path.join(root, 'js/ui.js'), 'utf8');
+  assert.match(ui, /inboxRelayStatus = st\.state === 'error' \? null : st;/);
+  assert.match(ui, /Could not check your current inbox relay list, so nothing was published\. Try again in a moment\./);
+  assert.match(ui, /if \(!inboxRelayStatus \|\| inboxRelayStatus\.state === 'error'\)/);
+  assert.match(ui, /planInboxRelayMerge\(inboxRelayStatus\)\.dropped\.length/);
+  assert.match(ui, /INBOX_READ_FAILED_MSG/);
+  const html = fs.readFileSync(path.join(root, 'mailer.html'), 'utf8');
+  assert.match(html, /id="inbox-relays-merge-drop-btn"/);
+  assert.equal(/<script(?![^>]*\bsrc=)/i.test(html), false);
+  assert.equal(/\.innerHTML\s*=|insertAdjacentHTML\s*\(/.test(ui), false);
 });
 
 wss.close();

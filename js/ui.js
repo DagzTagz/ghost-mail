@@ -3,12 +3,12 @@ import { checkPassphrase, isUnlocked, setUnlocked, clearUnlock } from './unlock.
 import { signerStatus, getValidatedPublicKey } from './signer.js';
 import {
   sendDM, fetchDMs, fetchFollows, classifyMessages, parsePubkey, toNpub,
-  clearDMCache, MAX_PER_SENDER_SESSION,
+  clearDMCache, MAX_PER_SENDER_SESSION, INBOX_READ_FAILED_MSG,
 } from './giftwrap.js';
 import { closePool } from './relays.js';
 import {
-  getInboxRelayStatus, needsReplaceConfirm, planInboxRelays, publishInboxRelays,
-  checkRecipientInboxRelays, ghostMailInboxRelays, RECIPIENT_NOTE,
+  getInboxRelayStatus, needsReplaceConfirm, planInboxRelays, planInboxRelayMerge, publishInboxRelays,
+  checkRecipientInboxRelays, ghostMailInboxRelays, RECIPIENT_NOTE, MAX_LISTED_RELAYS,
 } from './inbox-relays.js';
 import {
   loadAccountData, addKnown, addBlocked, removeBlocked, updateSettings, clearAllDeviceData, setNickname,
@@ -28,6 +28,8 @@ let identityCheckRunning = false;
 let connectRunning = false; // one identity check at a time
 let inboxRelayStatus = null; // last kind 10050 status read for the active identity, in memory only
 let inboxRelayBusy = false;  // one inbox relay check or publish at a time
+let mergeDropPending = false; // true while waiting for confirmation to publish a merge that cannot fit every relay
+const INBOX_RELAYS_READ_FAILED_MSG = 'Could not check your current inbox relay list, so nothing was published. Try again in a moment.';
 
 function setStatus(id, text, kind = '') {
   const el = $(id);
@@ -277,7 +279,10 @@ async function refreshInbox() {
     if (found.skippedWraps) parts.push(found.skippedWraps + ' more wrapped item(s) were not checked yet. Click Check for Messages again to continue.');
     setStatus('inbox-status', parts.join(' '), 'ok');
   } catch (e) {
-    if (token === sessionToken) setStatus('inbox-status', 'Could not load messages: ' + e.message, 'error');
+    if (token === sessionToken) {
+      const known = e && e.message === INBOX_READ_FAILED_MSG;
+      setStatus('inbox-status', known ? INBOX_READ_FAILED_MSG : 'Could not load messages: ' + e.message, 'error');
+    }
   } finally {
     busy = false;
     refreshSignerStatus();
@@ -329,7 +334,9 @@ $('check-identity-btn').addEventListener('click', connect);
 // ---- Inbox relays (NIP-17 kind 10050) ----
 function resetInboxRelaysUI() {
   inboxRelayStatus = null;
+  mergeDropPending = false;
   $('inbox-relays-confirm-wrap').hidden = true;
+  $('inbox-relays-merge-drop-btn').hidden = true;
   $('inbox-relays-warning').textContent = '';
   $('inbox-relays-list').replaceChildren();
   setStatus('inbox-relays-status', '');
@@ -355,6 +362,9 @@ function describeInboxRelayStatus(st) {
   } else if (st.state === 'match') {
     showRelayList([]);
     setStatus('inbox-relays-status', 'Published, and it lists the Ghost Mail relays (' + ours + '). Nothing to do.', 'ok');
+  } else if (st.state === 'error') {
+    showRelayList([]);
+    setStatus('inbox-relays-status', 'Could not check your current inbox relay list. Try again in a moment.', 'error');
   } else {
     showRelayList(st.relays);
     const listed = st.relays.length ? 'It lists the relays below.' : 'It lists no valid wss:// relays.';
@@ -372,10 +382,14 @@ async function refreshInboxRelayStatus() {
   try {
     const st = await getInboxRelayStatus(pub);
     if (token !== sessionToken || pub !== myPub) return;
-    inboxRelayStatus = st;
+    // A failed read is not a status: forget any earlier status so it cannot be used to publish.
+    inboxRelayStatus = st.state === 'error' ? null : st;
     describeInboxRelayStatus(st);
   } catch (e) {
-    if (token === sessionToken) setStatus('inbox-relays-status', 'Could not check your inbox relay list: ' + e.message, 'error');
+    if (token === sessionToken) {
+      inboxRelayStatus = null;
+      setStatus('inbox-relays-status', 'Could not check your current inbox relay list. Try again in a moment.', 'error');
+    }
   } finally {
     inboxRelayBusy = false;
     refreshSignerStatus();
@@ -407,7 +421,8 @@ async function doPublishInboxRelays(mode) {
       setStatus('inbox-relays-status', 'Not published: no Ghost Mail relay accepted the list. Try again later.', 'error');
       return;
     }
-    inboxRelayStatus = await getInboxRelayStatus(pub).catch(() => null);
+    const after = await getInboxRelayStatus(pub).catch(() => null);
+    inboxRelayStatus = after && after.state !== 'error' ? after : null;
     if (token !== sessionToken || pub !== myPub) return;
     showRelayList(r.relays);
     setStatus('inbox-relays-status', 'Published your inbox relay list to ' + r.accepted + ' of ' + r.attempted + ' Ghost Mail relays. Listed relays:', 'ok');
@@ -434,7 +449,13 @@ $('publish-inbox-relays-btn').addEventListener('click', async () => {
   while (inboxRelayBusy) await new Promise(r => setTimeout(r, 50));
   if (token !== sessionToken) return;
   await refreshInboxRelayStatus();
-  if (token !== sessionToken || !inboxRelayStatus) return;
+  if (token !== sessionToken) return;
+  if (!inboxRelayStatus || inboxRelayStatus.state === 'error') {
+    $('inbox-relays-confirm-wrap').hidden = true;
+    setStatus('inbox-relays-status', INBOX_RELAYS_READ_FAILED_MSG, 'error');
+    return;
+  }
+  resetConfirmButtons();
   if (needsReplaceConfirm(inboxRelayStatus)) {
     $('inbox-relays-warning').textContent =
       'Your current inbox relay list names other relays (shown above). Other apps, such as Amethyst, use that list to deliver your private messages. ' +
@@ -447,9 +468,47 @@ $('publish-inbox-relays-btn').addEventListener('click', async () => {
   await doPublishInboxRelays('replace');
 });
 
-$('inbox-relays-merge-btn').addEventListener('click', () => doPublishInboxRelays('merge'));
+// Show the relays that "Keep my other relays too" would have to leave out, and ask before publishing.
+function askMergeDropConfirm() {
+  const plan = planInboxRelayMerge(inboxRelayStatus);
+  mergeDropPending = true;
+  showRelayList(plan.dropped);
+  $('inbox-relays-warning').textContent =
+    'Your list plus the Ghost Mail relays has more than ' + MAX_LISTED_RELAYS + ' relays, so not all of them fit. ' +
+    'If you continue, the relays shown above would be left out of your published inbox relay list: ' + plan.dropped.join(', ') + '. ' +
+    'The ' + plan.relays.length + ' relays that fit would be published: ' + plan.relays.join(', ') + '. ' +
+    'Choose Cancel to leave your list unchanged.';
+  $('inbox-relays-merge-btn').hidden = true;
+  $('inbox-relays-replace-btn').hidden = true;
+  $('inbox-relays-merge-drop-btn').hidden = false;
+  $('inbox-relays-confirm-wrap').hidden = false;
+  $('inbox-relays-cancel-btn').focus();
+}
+
+function resetConfirmButtons() {
+  mergeDropPending = false;
+  $('inbox-relays-merge-btn').hidden = false;
+  $('inbox-relays-replace-btn').hidden = false;
+  $('inbox-relays-merge-drop-btn').hidden = true;
+}
+
+$('inbox-relays-merge-btn').addEventListener('click', () => {
+  if (!inboxRelayStatus || inboxRelayStatus.state === 'error') {
+    $('inbox-relays-confirm-wrap').hidden = true;
+    setStatus('inbox-relays-status', INBOX_RELAYS_READ_FAILED_MSG, 'error');
+    return;
+  }
+  if (planInboxRelayMerge(inboxRelayStatus).dropped.length) { askMergeDropConfirm(); return; }
+  doPublishInboxRelays('merge');
+});
+$('inbox-relays-merge-drop-btn').addEventListener('click', () => {
+  if (!mergeDropPending || !inboxRelayStatus) return;
+  resetConfirmButtons();
+  doPublishInboxRelays('merge');
+});
 $('inbox-relays-replace-btn').addEventListener('click', () => doPublishInboxRelays('replace'));
 $('inbox-relays-cancel-btn').addEventListener('click', () => {
+  resetConfirmButtons();
   $('inbox-relays-confirm-wrap').hidden = true;
   $('inbox-relays-warning').textContent = '';
   if (inboxRelayStatus) describeInboxRelayStatus(inboxRelayStatus);

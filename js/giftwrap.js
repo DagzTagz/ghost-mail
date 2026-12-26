@@ -2,11 +2,12 @@
 // Built through the NIP-07 extension so the user's private key never enters the page.
 // The only key created here is the one-time random wrapper key, which is wiped after use.
 import { getSigner, getValidatedPublicKey } from './signer.js';
-import { RELAYS, getPool } from './relays.js';
+import { RELAYS, getPool, queryRelays } from './relays.js';
 import { DEFAULT_POW_DIFFICULTY, mineEventPow, verifyPoW } from './pow.js';
 import { safeJsonParse, isPrintableAscii } from './sanitize.js';
 
 const NT = () => globalThis.NostrTools;
+export const INBOX_READ_FAILED_MSG = 'Could not load messages. Try again in a moment.';
 const HEX64 = /^[0-9a-f]{64}$/;
 
 export const MAX_WRAP_CONTENT = 100000;   // refuse oversized payloads before decrypting
@@ -132,7 +133,10 @@ export async function fetchDMs({ blocked = new Set(), minPow = 0, maxPerSender =
   // The extension's active account can change without a reload. Never show one account's
   // cached messages to another account.
   if (cacheOwner !== me) { clearDMCache(); cacheOwner = me; }
-  const wraps = await getPool().querySync(RELAYS, { kinds: [1059], '#p': [me] });
+  const read = await queryRelays({ kinds: [1059], '#p': [me] });
+  // If no relay finished the read (CLOSED, unreachable, or timed out), say so instead of 'No messages yet'.
+  if (!read.ok) throw new Error(INBOX_READ_FAILED_MSG);
+  const wraps = read.events;
   // The same wrap can arrive from both relays: open each wrap id once.
   const unique = [...new Map(wraps.filter(w => w && typeof w.id === 'string').map(w => [w.id, w])).values()];
   // Wrap created_at is randomized up to 2 days back, so it says nothing about arrival order.
